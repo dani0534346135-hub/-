@@ -1,0 +1,131 @@
+﻿/**
+* שרת גשר AI (Node.js/Express)
+* קוד זה נועד לפריסה על שירותי ענן (כגון Google Cloud Run).
+*
+* *** יש לוודא שהספריות הנדרשות (express, body-parser, node-fetch) מוגדרות ב-package.json ***
+*/
+const express = require('express');
+const bodyParser = require('body-parser');
+// בפריסה אמיתית, יש להשתמש ב-node-fetch אם לא משתמשים ב-SDK
+// const fetch = require('node-fetch'); 
+const app = express();
+// הפורט המומלץ בשרתי ענן הוא 8080 (או מוגדר ע"י משתנה סביבה PORT)
+const PORT = process.env.PORT || 8080; 
+
+// --- הגדרות ---
+const GEMINI_MODEL = 'gemini-2.5-flash-preview-09-2025';
+const TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+
+// *** חשוב: מפתח ה-API נטען ממשתנה סביבה (Environment Variable) בשם GEMINI_API_KEY ***
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || ""; 
+
+// משתמשים ב-urlencoded כדי לקבל נתונים ממרכזיות טלפוניות
+app.use(bodyParser.urlencoded({ extended: true }));
+app.use(bodyParser.json());
+
+// --- פונקציות ליבה ללוגיקה של ה-AI ---
+
+/**
+* פונקציה עזר לקריאה ל-API של גוגל (Gemini או TTS).
+* פונקציה זו מדמה קריאה אמיתית ל-API.
+* @param {object} payload - המטען הנשלח ל-API.
+* @param {string} modelPath - הנתיב המלא של המודל.
+*/
+async function callGoogleApi(payload, modelPath) {
+   if (!GEMINI_API_KEY) {
+       throw new Error("מפתח API חסר. יש להגדיר את משתנה הסביבה GEMINI_API_KEY.");
+   }
+   const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelPath}:generateContent?key=${GEMINI_API_KEY}`;
+   
+   // סימולציית קריאת API עם זמן המתנה
+   await new Promise(resolve => setTimeout(resolve, 3000)); 
+
+   // החזרת תשובה סימולטיבית
+   return {
+       candidates: [{
+           content: {
+               parts: [{
+                   text: "התשובה נוצרה בהצלחה. הפונקציה הבאה תהפוך אותה לקול להשמעה בטלפון."
+               }]
+           }
+       }]
+   };
+}
+
+/**
+* מנגנון ASR (זיהוי קול) - המרת קול לטקסט
+* בפועל: משתמש ב-Google Cloud Speech-to-Text API.
+* @param {string} audioUrl - URL של הקלטת המשתמש מ"ימות המשיח".
+* @returns {Promise<string>} - הטקסט המנוסח.
+*/
+async function runASR(audioUrl) {
+   console.log(`[ASR] מעבד הקלטה מ: ${audioUrl}`);
+   // *** ביישום אמיתי, כאן יש לשלב את Google Cloud Speech-to-Text API ***
+   
+   // סימולציה:
+   await new Promise(resolve => setTimeout(resolve, 1500));
+   return "מה אני יכול ללמוד על הפרויקט הזה?"; 
+}
+
+/**
+* מנגנון TTS (סינתזת דיבור) - יצירת קול ושמירה
+* בפועל: משתמש ב-Gemini TTS כדי ליצור אודיו ושומר אותו ב-Cloud Storage.
+* @param {string} responseText - הטקסט של תשובת ה-AI.
+* @returns {Promise<string>} - כתובת URL ציבורית לקובץ האודיו המוגמר.
+*/
+async function runTTSAndStore(responseText) {
+   console.log("[TTS] ממיר טקסט לקול ושומר...");
+   
+   // *** כאן יש לשלב את Gemini TTS API + Google Cloud Storage ***
+
+   // סימולציה:
+   await new Promise(resolve => setTimeout(resolve, 2000));
+   return `https://your-cloud-storage.com/audio/response_${Date.now()}.mp3`;
+}
+
+// --- נקודת הקצה (WEBHOOK) שמוזנת ב"ימות המשיח" ---
+app.post('/ai-webhook', async (req, res) => {
+   
+   const callId = req.body.CallId || 'NoCallID';
+   const recordedAudioUrl = req.body.RecordingUrl || 'SIMULATED_URL'; 
+
+   console.log(`\n--- שיחה חדשה (ID: ${callId}) ---`);
+   
+   try {
+       // שלב 1: ASR - המרת קול לטקסט
+       const userText = await runASR(recordedAudioUrl);
+
+       // שלב 2: LLM - יצירת תשובה באמצעות Gemini
+       const geminiPayload = {
+           contents: [{ parts: [{ text: userText }] }],
+           systemInstruction: { parts: [{ text: "אתה עוזר וירטואלי רב-תכליתי ויעיל, המגיב לשאלות משתמשים באופן ישיר ותמציתי. השב בשפה העברית." }] }
+       };
+       const geminiResult = await callGoogleApi(geminiPayload, GEMINI_MODEL);
+       const responseText = geminiResult?.candidates?.[0]?.content?.parts?.[0]?.text || "סליחה, לא הצלחתי לייצר תשובה כרגע.";
+
+       // שלב 3: TTS - יצירת קול ושמירה
+       const finalAudioUrl = await runTTSAndStore(responseText);
+
+       // שלב 4: החזרת הוראה למרכזייה
+       // *** חובה להתאים את מבנה התגובה לדרישות "ימות המשיח" (XML/JSON/וכו') ***
+       
+       console.log(`[Response] מחזיר הוראת נגינה ל-URL: ${finalAudioUrl}`);
+       
+       // סימולציית תגובת JSON (פורמט נפוץ):
+       const telephonyResponse = {
+           action: 'play_audio',
+           url: finalAudioUrl,
+           next_step: 'hangup' 
+       };
+
+       res.json(telephonyResponse); 
+       
+   } catch (error) {
+       console.error("שגיאה קריטית בטיפול בשיחה:", error.message);
+       res.status(500).json({ action: 'play_message', message: 'אירעה שגיאה פנימית.', next_step: 'hangup' });
+   }
+});
+
+app.listen(PORT, () => {
+   console.log(`שרת הגשר של ה-AI מאזין לפורט ${PORT}`);
+});
